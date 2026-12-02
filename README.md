@@ -91,7 +91,7 @@ BullMQ Queue ──► Upstash Cloud Redis (rediss://, TLS)
 * **Selected BullMQ** for native TypeScript typing, non-blocking Node.js integration, built-in rate-limiting, exponential retries, and zero-overhead local Docker development.
 
 ### Upstash Cloud Redis vs. Self-Hosted
-* **Upstash** provides a serverless Redis with REST and TCP endpoints, free tier, and global availability, ideal for a portfolio deployment that stays warm with no ops overhead. TCP connection with ioredis requires explicit `host`/`port`/`password` parsing from the `REDIS_URL` and `family: 4` (IPv4) for Node 24 compatibility.
+* **Upstash** provides serverless Redis with REST and TCP endpoints, free tier, and global availability, keeping the deployed service warm with minimal ops overhead. TCP connection with ioredis requires explicit `host`/`port`/`password` parsing from the `REDIS_URL` and `family: 4` (IPv4) for Node 24 compatibility.
 
 ### SQLite as Idempotency Store
 * Used **SQLite** to demonstrate durable side-effect deduplication (`idempotencyKey`) across Redis restarts without requiring a full PostgreSQL deployment.
@@ -103,7 +103,7 @@ BullMQ Queue ──► Upstash Cloud Redis (rediss://, TLS)
 * **Concurrency & Rate Limiting:** 5 concurrent worker threads per instance, worker-level rate limiting (100 jobs/min).
 * **Idempotent Side-Effects:** SQLite primary datastore check prevents duplicate executions.
 * **Dead Letter Queue (DLQ):** Automatic failover to `dlq-task-queue` on max retry exhaustion.
-* **Observability:** Prometheus `/metrics` endpoint and Bull Board dashboard, both behind admin authentication in deployed environments.
+* **Observability:** Prometheus `/metrics` endpoint (admin-protected in deployed environments) and a public read-only Bull Board dashboard.
 * **Runtime Type Safety:** Strict Zod schema validation on input boundaries. Unknown fields are rejected, not silently stripped.
 * **Abuse Resistance:** Per-IP and global in-memory HTTP rate limiting, a queue-depth ceiling, an explicit CORS allowlist, and bounded job retention.
 * **Cloud Deployment:** Runs on Render with Upstash Cloud Redis. Zero cold starts via UptimeRobot keepalive.
@@ -215,8 +215,7 @@ curl -X POST https://slake-task-queue.onrender.com/api/jobs/email \
 curl https://slake-task-queue.onrender.com/health
 ```
 
-The deployed Bull Board dashboard is authentication-protected and deliberately not
-linked here. Run the stack locally to inspect queues in the UI.
+Inspect queued, completed, and dead-lettered jobs in the public read-only Bull Board dashboard at [slake-task-queue.onrender.com/admin/queues](https://slake-task-queue.onrender.com/admin/queues).
 
 ### Option B: Run Locally
 
@@ -416,14 +415,7 @@ path that performs real I/O and carries the retry claim. Rate limiting is
 in-process, so it assumes a single instance. Bull Board is deliberately public
 and read-only.
 
-**What was fixed, and what it taught me.** See [HARDENING.md](HARDENING.md).
-The headline defect was an idempotency key scoped to `key` alone rather than
-`(job_name, key)`, which caused webhook deliveries to be silently dropped and
-reported as successes. The lesson that generalized: I had a plausible-sounding
-reason to deprioritize it ("BullMQ job IDs are prefixed, so collisions are
-unlikely"), and that reasoning was exactly backwards. The prefix was the
-enabling condition. A convincing argument for not fixing something deserves
-the same scrutiny as the bug.
+**Hardening & idempotency.** SQLite idempotency keys are scoped to the composite primary key `(job_name, key)` with an in-place table-rebuild migration, preventing cross-job collisions between email and webhook deliveries. Covered by regression tests; see [HARDENING.md](HARDENING.md) for the full hardening log.
 
 ---
 
